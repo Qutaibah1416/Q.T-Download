@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تنزيل الفيديو والصوت</title>
+<style>
+:root{--bg:#f3f1ec;--ink:#17202a;--mute:#6b7480;--line:#d8d4ca;--acc:#1f4fd8;--accT:#fff;--err:#b3261e;--ok:#1a7f4b;--card:#fffdf8}
+@media (prefers-color-scheme:dark){:root{--bg:#12161c;--ink:#eceff4;--mute:#97a0ad;--line:#2b323c;--acc:#6f95ff;--accT:#0b1020;--err:#ff8a80;--ok:#6fd3a0;--card:#1a2029}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Tahoma,Arial,sans-serif;min-height:100vh;display:grid;place-items:center;padding:20px}
+main{width:100%;max-width:480px}
+h1{font-size:1.7rem;margin:0 0 6px}
+p.sub{margin:0 0 20px;color:var(--mute)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.sites{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+.sites span{border:1px solid var(--line);border-radius:99px;padding:3px 12px;font-size:.85rem;color:var(--mute)}
+input,select{width:100%;padding:13px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font-size:1rem}
+input[type=url]{direction:ltr;text-align:left}
+select option{color:#000}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button.main{width:100%;margin-top:12px;padding:14px;border:0;border-radius:10px;background:var(--acc);color:var(--accT);font-size:1.05rem;font-weight:700;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+#msg{margin-top:14px;min-height:1.4em;line-height:1.6}
+.err{color:var(--err)}.ok{color:var(--ok)}
+#opts{display:none;margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+.meta{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.meta img{width:96px;height:64px;object-fit:cover;border-radius:8px;background:var(--line)}
+.meta b{display:block;line-height:1.5;font-size:.95rem;max-height:3em;overflow:hidden}
+.meta small{color:var(--mute)}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+.seg button{padding:11px;border:0;background:transparent;color:var(--ink);font-size:1rem;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--accT);font-weight:700}
+details{margin-top:18px;color:var(--mute);font-size:.9rem}
+summary{cursor:pointer}
+details input{margin-top:8px;font-size:.9rem;direction:ltr;text-align:left}
+</style>
+</head>
+<body>
+<main>
+  <h1>تنزيل فيديو أو صوت</h1>
+  <p class="sub">الصق الرابط، اختر النوع والجودة، ونزّل.</p>
+  <div class="box">
+    <div class="sites"><span>YouTube</span><span>TikTok</span><span>Facebook</span><span>Instagram</span></div>
+    <input id="url" type="url" placeholder="https://..." autocomplete="off">
+    <button class="main" id="check">فحص الرابط</button>
+
+    <div id="opts">
+      <div class="meta"><img id="thumb" referrerpolicy="no-referrer" alt=""><div><b id="title"></b><small id="info"></small></div></div>
+      <div class="seg">
+        <button id="tVideo" aria-pressed="true">فيديو</button>
+        <button id="tAudio" aria-pressed="false">صوت فقط</button>
+      </div>
+      <select id="res" aria-label="الدقة"></select>
+      <button class="main" id="go">تنزيل</button>
+    </div>
+    <div id="msg" role="status"></div>
+  </div>
+  <details>
+    <summary>عنوان السيرفر</summary>
+    <input id="api">
+  </details>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const msg = (t, c) => { $('msg').textContent = t; $('msg').className = c || ''; };
+let kind = 'video', current = '', meta = null;
+
+$('api').value = location.protocol.startsWith('http') ? location.origin : 'http://localhost:8000';
+try { const s = localStorage.getItem('api'); if (s && !location.protocol.startsWith('http')) $('api').value = s; } catch(e){}
+const api = () => $('api').value.trim().replace(/\/$/, '');
+
+function setKind(k){
+  kind = k;
+  $('tVideo').setAttribute('aria-pressed', k === 'video');
+  $('tAudio').setAttribute('aria-pressed', k === 'audio');
+  $('res').style.display = k === 'video' ? '' : 'none';
+}
+$('tVideo').onclick = () => setKind('video');
+$('tAudio').onclick = () => setKind('audio');
+
+const fmtTime = s => s ? Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0') : '';
+
+async function call(path, params){
+  const r = await fetch(api() + path + '?' + new URLSearchParams(params));
+  if (!r.ok) { let e = 'صار خطأ'; try { e = (await r.json()).error || e; } catch(_){} throw new Error(e); }
+  return r;
+}
+const netErr = e => e.message === 'Failed to fetch' ? 'ما اتصل بالسيرفر. تأكد أن server.py شغال.' : e.message;
+
+$('check').onclick = async () => {
+  const url = $('url').value.trim();
+  if (!/^https?:\/\//i.test(url)) return msg('الصق رابط صحيح يبدأ بـ https://', 'err');
+  try { localStorage.setItem('api', api()); } catch(e){}
+  $('check').disabled = true; $('opts').style.display = 'none'; msg('جاري فحص الرابط...');
+  try {
+    meta = await (await call('/info', {url})).json(); current = url;
+    $('title').textContent = meta.title;
+    $('info').textContent = [meta.uploader, fmtTime(meta.duration)].filter(Boolean).join(' • ');
+    const t = $('thumb'); t.style.visibility = meta.thumbnail ? 'visible' : 'hidden'; t.src = meta.thumbnail || '';
+    t.onerror = () => t.style.visibility = 'hidden';
+    const res = $('res'); res.innerHTML = '';
+    res.add(new Option('أعلى جودة متاحة', ''));
+    meta.heights.forEach(h => res.add(new Option(h + 'p', h)));
+    setKind('video'); $('opts').style.display = 'block'; msg('');
+    if (!meta.ffmpeg) msg('ملاحظة: ffmpeg غير منصّب، فبعض الجودات العالية وتحويل MP3 غير متاحة.');
+  } catch (e) { msg(netErr(e), 'err'); }
+  finally { $('check').disabled = false; }
+};
+
+$('go').onclick = async () => {
+  $('go').disabled = true; msg('جاري التحميل... انتظر، الفيديوهات الطويلة تأخذ وقت');
+  try {
+    const params = {url: current, type: kind};
+    if (kind === 'video' && $('res').value) params.height = $('res').value;
+    const r = await call('/download', params);
+    const name = decodeURIComponent(r.headers.get('X-Filename') || 'download.mp4');
+    const ext = name.split('.').pop();
+    const safe = (meta.title || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = safe + '.' + ext;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    msg('تم التنزيل ✓', 'ok');
+  } catch (e) { msg(netErr(e), 'err'); }
+  finally { $('go').disabled = false; }
+};
+</script>
+</body>
+</html>
